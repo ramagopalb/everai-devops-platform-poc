@@ -1,0 +1,69 @@
+---
+# Namespace for ML inference workloads
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml-inference
+  labels:
+    app.kubernetes.io/managed-by: argocd
+    workload-type: ml-inference
+
+---
+# Resource quota to control GPU allocation
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gpu-quota
+  namespace: ml-inference
+spec:
+  hard:
+    requests.nvidia.com/gpu: "8"
+    limits.nvidia.com/gpu: "8"
+    requests.cpu: "32"
+    limits.cpu: "64"
+    requests.memory: "128Gi"
+    limits.memory: "256Gi"
+    pods: "50"
+
+---
+# LimitRange for default GPU pod settings
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: gpu-limits
+  namespace: ml-inference
+spec:
+  limits:
+    - type: Container
+      default:
+        nvidia.com/gpu: "1"
+        cpu: "2"
+        memory: "8Gi"
+      defaultRequest:
+        nvidia.com/gpu: "1"
+        cpu: "500m"
+        memory: "2Gi"
+      max:
+        nvidia.com/gpu: "4"
+        cpu: "16"
+        memory: "64Gi"
+
+---
+# Priority class for GPU inference workloads
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-inference-high
+value: 1000
+globalDefault: false
+description: "High priority for GPU inference workloads"
+
+---
+# Priority class for batch ML training
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-batch-low
+value: 100
+globalDefault: false
+description: "Low priority for batch GPU training jobs"

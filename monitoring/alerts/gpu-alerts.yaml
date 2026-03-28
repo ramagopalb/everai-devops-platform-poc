@@ -1,0 +1,118 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gpu-cluster-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+    app: kube-prometheus-stack
+spec:
+  groups:
+    - name: gpu-utilisation
+      interval: 30s
+      rules:
+        - alert: GPUHighUtilisation
+          expr: |
+            DCGM_FI_DEV_GPU_UTIL > 90
+          for: 10m
+          labels:
+            severity: warning
+            team: devops
+          annotations:
+            summary: "GPU utilisation above 90% on {{ $labels.instance }}"
+            description: "GPU {{ $labels.gpu }} on node {{ $labels.instance }} has been running above 90% for more than 10 minutes. Current: {{ $value }}%"
+
+        - alert: GPUMemoryHigh
+          expr: |
+            (DCGM_FI_DEV_MEM_COPY_UTIL / 100) > 0.85
+          for: 5m
+          labels:
+            severity: warning
+            team: devops
+          annotations:
+            summary: "GPU memory usage above 85% on {{ $labels.instance }}"
+            description: "GPU memory usage on {{ $labels.instance }} exceeds 85%. Current: {{ $value | humanizePercentage }}"
+
+        - alert: GPUMemoryCritical
+          expr: |
+            (DCGM_FI_DEV_MEM_COPY_UTIL / 100) > 0.95
+          for: 2m
+          labels:
+            severity: critical
+            team: devops
+          annotations:
+            summary: "CRITICAL: GPU memory above 95% on {{ $labels.instance }}"
+            description: "GPU memory on {{ $labels.instance }} is critically high at {{ $value | humanizePercentage }}. Immediate action required."
+
+        - alert: GPUTemperatureHigh
+          expr: |
+            DCGM_FI_DEV_GPU_TEMP > 80
+          for: 5m
+          labels:
+            severity: warning
+            team: devops
+          annotations:
+            summary: "GPU temperature above 80°C on {{ $labels.instance }}"
+            description: "GPU {{ $labels.gpu }} on {{ $labels.instance }} temperature is {{ $value }}°C"
+
+    - name: inference-slo
+      interval: 15s
+      rules:
+        - alert: InferenceLatencyHigh
+          expr: |
+            histogram_quantile(0.99, rate(inference_request_duration_seconds_bucket[5m])) > 0.5
+          for: 5m
+          labels:
+            severity: warning
+            team: ml-platform
+          annotations:
+            summary: "Inference p99 latency exceeds 500ms SLO"
+            description: "Model serving p99 latency is {{ $value | humanizeDuration }}, exceeding the 500ms SLO threshold."
+
+        - alert: InferenceErrorRateHigh
+          expr: |
+            sum(rate(inference_requests_total{status="error"}[5m])) / sum(rate(inference_requests_total[5m])) > 0.01
+          for: 5m
+          labels:
+            severity: critical
+            team: ml-platform
+          annotations:
+            summary: "Inference error rate above 1%"
+            description: "Model serving error rate is {{ $value | humanizePercentage }}. SLO breach — auto-rollback may be triggered."
+
+        - alert: InferenceThroughputLow
+          expr: |
+            sum(rate(inference_requests_total[5m])) < 10
+          for: 10m
+          labels:
+            severity: warning
+            team: ml-platform
+          annotations:
+            summary: "Low inference throughput detected"
+            description: "Inference throughput has dropped below 10 req/s for 10 minutes. Current: {{ $value }} req/s"
+
+    - name: kubernetes-gpu-nodes
+      rules:
+        - alert: GPUNodeNotReady
+          expr: |
+            kube_node_status_condition{condition="Ready",status="true"} == 0
+            and on(node) kube_node_labels{label_node_kubernetes_io_gpu="true"}
+          for: 5m
+          labels:
+            severity: critical
+            team: devops
+          annotations:
+            summary: "GPU node {{ $labels.node }} is not ready"
+            description: "GPU node {{ $labels.node }} has been in NotReady state for more than 5 minutes."
+
+        - alert: GPUPodCrashLooping
+          expr: |
+            kube_pod_container_status_restarts_total{namespace="ml-inference"} > 5
+          for: 5m
+          labels:
+            severity: warning
+            team: ml-platform
+          annotations:
+            summary: "ML inference pod {{ $labels.pod }} is crash-looping"
+            description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has restarted {{ $value }} times."

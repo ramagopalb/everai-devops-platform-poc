@@ -1,0 +1,83 @@
+# NVIDIA GPU Operator Helm values for EverAI ML Platform
+# Installs: NVIDIA drivers, container toolkit, device plugin, DCGM exporter
+
+operator:
+  defaultRuntime: containerd
+
+driver:
+  enabled: true
+  version: "535.104.05"
+  manager:
+    image:
+      repository: nvcr.io/nvidia/cloud-native/k8s-driver-manager
+  upgradePolicy:
+    autoUpgrade: true
+    drain:
+      enable: true
+      force: true
+
+toolkit:
+  enabled: true
+  version: v1.14.3-centos7
+
+devicePlugin:
+  enabled: true
+  version: v0.14.1
+  config:
+    create: true
+    default: "any"
+    name: "time-slicing-config"
+    data:
+      any: |-
+        version: v1
+        flags:
+          migStrategy: none
+        sharing:
+          timeSlicing:
+            resources:
+            - name: nvidia.com/gpu
+              replicas: 4
+
+dcgmExporter:
+  enabled: true
+  version: 3.2.5-3.1.8-ubuntu20.04
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    honorLabels: false
+    additionalLabels:
+      release: prometheus
+
+# DCGM metrics to collect for Grafana dashboards
+dcgm:
+  enabled: true
+
+nodeStatusExporter:
+  enabled: true
+
+# MIG manager for A100/H100 multi-instance GPU support
+migManager:
+  enabled: true
+
+validator:
+  plugin:
+    env:
+      - name: WITH_WORKLOAD
+        value: "true"
+
+gfd:
+  enabled: true
+
+# Node feature discovery for GPU labelling
+nfd:
+  enabled: true
+  worker:
+    config:
+      sources:
+        pci:
+          deviceClassWhitelist:
+            - "0200"
+            - "03"
+            - "12"
+          deviceLabelFields:
+            - vendor
